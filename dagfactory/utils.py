@@ -303,13 +303,15 @@ def get_datasets_map_uri_yaml_file(file_path: str, datasets_filter: str) -> Dict
 
 
 def extract_dataset_names(expression) -> List[str]:
-    dataset_pattern = r"\b[a-zA-Z_][a-zA-Z0-9_]*\b"
-    datasets = re.findall(dataset_pattern, expression)
-    return datasets
+    # Strip storage URIs first so scheme/host/path segments aren't extracted as bare dataset names.
+    stripped = re.sub(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s&|()]+", " ", expression)
+    # Airflow assets allow ASCII alphanumeric characters plus '%', '-', '_', '.', and '~'.
+    dataset_pattern = r"(?<![a-zA-Z0-9%_.~-])[a-zA-Z_][a-zA-Z0-9%_.~-]*"
+    return [name for name in re.findall(dataset_pattern, stripped) if name not in ("and", "or")]
 
 
 def extract_storage_names(expression) -> List[str]:
-    storage_pattern = r"[a-zA-Z][a-zA-Z0-9+.-]*://[a-zA-Z0-9\-_/\.]+"
+    storage_pattern = r"[a-zA-Z][a-zA-Z0-9+.-]*://[a-zA-Z0-9\-_/\.~%]+"
     storages = re.findall(storage_pattern, expression)
     return storages
 

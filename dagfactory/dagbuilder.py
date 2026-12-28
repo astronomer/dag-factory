@@ -612,15 +612,29 @@ class DagBuilder:
         :returns: A tuple containing the transformed conditions string and the dataset map.
         :rtype: Tuple[str, Dict[str, Any]]
         """
-        dataset_map = {}
-        datasets_filter: List[str] = utils.extract_dataset_names(datasets_conditions) + utils.extract_storage_names(
-            datasets_conditions
+        dataset_map: Dict[str, Any] = {}
+        datasets_filter: List[str] = list(
+            dict.fromkeys(
+                utils.extract_storage_names(datasets_conditions) + utils.extract_dataset_names(datasets_conditions)
+            )
         )
 
+        token_to_var: Dict[str, str] = {}
+        used_vars: set[str] = set()
         for uri in datasets_filter:
-            valid_variable_name = utils.make_valid_variable_name(uri)
-            datasets_conditions = datasets_conditions.replace(uri, valid_variable_name)
+            base_var = utils.make_valid_variable_name(uri)
+            valid_variable_name = base_var
+            suffix = 1
+            while valid_variable_name in used_vars:
+                valid_variable_name = f"{base_var}_{suffix}"
+                suffix += 1
+            used_vars.add(valid_variable_name)
+            token_to_var[uri] = valid_variable_name
             dataset_map[valid_variable_name] = Dataset(uri)
+
+        if token_to_var:
+            pattern = re.compile("|".join(re.escape(tok) for tok in sorted(token_to_var, key=len, reverse=True)))
+            datasets_conditions = pattern.sub(lambda match: token_to_var[match.group(0)], datasets_conditions)
 
         return datasets_conditions, dataset_map
 
@@ -653,8 +667,9 @@ class DagBuilder:
         :rtype: Any
         """
         datasets_conditions, dataset_map = DagBuilder._extract_and_transform_datasets(datasets_conditions)
-        map_datasets = utils.get_datasets_map_uri_yaml_file(file, list(dataset_map.keys()))
-        dataset_map = {alias_dataset: Dataset(uri) for alias_dataset, uri in map_datasets.items()}
+        raw_to_var = {ds.uri: var_name for var_name, ds in dataset_map.items()}
+        map_datasets = utils.get_datasets_map_uri_yaml_file(file, list(raw_to_var.keys()))
+        dataset_map = {raw_to_var[alias_dataset]: Dataset(uri) for alias_dataset, uri in map_datasets.items()}
         return DagBuilder.safe_eval(datasets_conditions, dataset_map)
 
     @staticmethod
