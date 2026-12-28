@@ -136,7 +136,7 @@ except ImportError:
     logger.info("Package apache-airflow-providers-common-sql is not installed.")
     SQL_SENSOR_CLASS = None
 
-from dagfactory import parsers, utils
+from dagfactory import parsers, settings, utils
 from dagfactory.constants import AIRFLOW3_MAJOR_VERSION
 from dagfactory.exceptions import DagFactoryConfigException, DagFactoryException
 
@@ -989,8 +989,8 @@ class DagBuilder:
             else:
                 dag.doc_md += f"\n{subtitle}\n```yaml\n{self._yml_dag}\n```"
 
-        tags = dag_params.get("tags", [])
-        if "dagfactory" not in tags:
+        tags = list(dag_params.get("tags") or [])
+        if settings.enable_default_dag_tag and "dagfactory" not in tags:
             tags.append("dagfactory")
         dag.tags = tags
 

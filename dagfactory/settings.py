@@ -19,3 +19,4 @@ enable_telemetry = conf.getboolean("dag_factory", "enable_telemetry", fallback=T
 do_not_track = convert_to_boolean(os.getenv("DO_NOT_TRACK"))
 no_analytics = convert_to_boolean(os.getenv("SCARF_NO_ANALYTICS"))
 strict_mode = conf.getboolean("dag_factory", "strict_mode", fallback=False)
+enable_default_dag_tag = conf.getboolean("dag_factory", "enable_default_dag_tag", fallback=True)
