@@ -317,6 +317,60 @@ def test_extract_dataset_names():
     assert result == expected
 
 
+def test_extract_dataset_names_with_airflow_valid_special_chars():
+    assert utils.extract_dataset_names("(asset-1 & asset2)") == ["asset-1", "asset2"]
+    assert utils.extract_dataset_names("(asset-1 & asset.2) | asset~3 & asset%20") == [
+        "asset-1",
+        "asset.2",
+        "asset~3",
+        "asset%20",
+    ]
+    assert utils.extract_dataset_names("asset-1 and asset-2 or asset-3") == [
+        "asset-1",
+        "asset-2",
+        "asset-3",
+    ]
+    # Storage URIs should not leak path segments into bare dataset names
+    assert utils.extract_dataset_names("s3://bucket-1/raw/data & asset-1") == ["asset-1"]
+
+
+def _collect_dataset_uris(node) -> set[str]:
+    if hasattr(node, "objects"):
+        uris: set[str] = set()
+        for child in node.objects:
+            uris.update(_collect_dataset_uris(child))
+        return uris
+    return {node.uri}
+
+
+def test_evaluate_dataset_conditions_with_valid_asset_names(tmp_path):
+    from dagfactory.dagbuilder import DagBuilder
+
+    # Dashed, dotted, tilde, and percent names evaluate end-to-end
+    condition = DagBuilder.evaluate_condition_with_datasets("(asset-1 & asset.2) | (asset~3 & asset%20)")
+    assert _collect_dataset_uris(condition) == {"asset-1", "asset.2", "asset~3", "asset%20"}
+
+    # Prefix overlap (asset-1 vs asset-10) and sanitized-name collision (asset-1 vs asset_1)
+    collision = DagBuilder.evaluate_condition_with_datasets("asset-1 & asset-10 & asset_1")
+    assert _collect_dataset_uris(collision) == {"asset-1", "asset-10", "asset_1"}
+
+    # Mixed storage URI and dashed dataset name
+    mixed = DagBuilder.evaluate_condition_with_datasets("s3://bucket-1/path/a & asset-1")
+    assert _collect_dataset_uris(mixed) == {"s3://bucket-1/path/a", "asset-1"}
+
+    # File-backed dataset mapping with dashed alias names
+    ds_file = tmp_path / "datasets.yml"
+    ds_file.write_text(
+        "datasets:\n"
+        "  - name: asset-1\n"
+        "    uri: s3://bucket/asset-1\n"
+        "  - name: asset.2\n"
+        "    uri: s3://bucket/asset-2\n"
+    )
+    from_file = DagBuilder.process_file_with_datasets(str(ds_file), "(asset-1 & asset.2)")
+    assert _collect_dataset_uris(from_file) == {"s3://bucket/asset-1", "s3://bucket/asset-2"}
+
+
 def test_extract_storage_names():
     expression = "s3://bucket-cjmm/raw/dataset_custom_1 & s3://bucket-cjmm/raw/dataset_custom_2"
     expected = ["s3://bucket-cjmm/raw/dataset_custom_1", "s3://bucket-cjmm/raw/dataset_custom_2"]
