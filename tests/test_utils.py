@@ -205,6 +205,90 @@ def test_get_start_date_date_string():
     assert actual == expected
 
 
+def test_get_datetime_naive_string_with_timezone():
+    expected = datetime.datetime(2018, 2, 1, 5, 4, tzinfo=CET)
+    actual = utils.get_datetime("2018-02-01T05:04:00", "Europe/Amsterdam")
+    assert actual == expected
+
+
+def test_get_datetime_tz_aware_string_preserves_offset_when_timezone_omitted():
+    actual = utils.get_datetime("2026-01-01T00:00:00+08:00")
+    assert actual.utcoffset() == datetime.timedelta(hours=8)
+    assert actual.astimezone(datetime.timezone.utc) == datetime.datetime(
+        2025, 12, 31, 16, 0, 0, tzinfo=datetime.timezone.utc
+    )
+
+
+def test_get_datetime_tz_aware_string_converts_when_explicit_timezone_given():
+    actual_utc = utils.get_datetime("2026-01-01T00:00:00+08:00", "UTC")
+    assert actual_utc.tzinfo == UTC
+    assert actual_utc == datetime.datetime(2025, 12, 31, 16, 0, 0, tzinfo=UTC)
+
+    ny = pendulum.timezone("America/New_York")
+    actual_ny = utils.get_datetime("2026-01-01T00:00:00+08:00", "America/New_York")
+    assert actual_ny.tzinfo == ny
+    assert actual_ny.astimezone(datetime.timezone.utc) == datetime.datetime(
+        2025, 12, 31, 16, 0, 0, tzinfo=datetime.timezone.utc
+    )
+    assert (actual_ny.year, actual_ny.month, actual_ny.day, actual_ny.hour) == (2025, 12, 31, 11)
+
+
+def test_get_datetime_tz_aware_datetime_preserves_or_converts():
+    tz_plus8 = datetime.timezone(datetime.timedelta(hours=8))
+    aware_dt = datetime.datetime(2026, 1, 1, 0, 0, 0, tzinfo=tz_plus8)
+
+    # Without explicit timezone: preserves original offset & UTC instant
+    preserved = utils.get_datetime(aware_dt)
+    assert preserved.utcoffset() == datetime.timedelta(hours=8)
+    assert preserved.astimezone(datetime.timezone.utc) == datetime.datetime(
+        2025, 12, 31, 16, 0, 0, tzinfo=datetime.timezone.utc
+    )
+
+    # With explicit timezone: converts instant instead of relabeling wall clock
+    converted = utils.get_datetime(aware_dt, "UTC")
+    assert converted.tzinfo == UTC
+    assert converted == datetime.datetime(2025, 12, 31, 16, 0, 0, tzinfo=UTC)
+
+
+def test_get_datetime_now_uses_local_tz():
+    actual_default = utils.get_datetime("now")
+    assert actual_default.tzinfo == UTC
+
+    ny = pendulum.timezone("America/New_York")
+    actual_ny = utils.get_datetime("now", "America/New_York")
+    assert actual_ny.tzinfo == ny
+
+
+def test_get_datetime_tz_aware_end_to_end_dagbuilder():
+    from dagfactory.dagbuilder import DagBuilder
+    from tests.utils import get_bash_operator_path
+
+    dag_config = {
+        "default_args": {
+            "owner": "mlops",
+            "start_date": "2026-01-01T00:00:00+08:00",
+        },
+        "schedule": "0 0 * * *",
+        "catchup": False,
+        "tasks": {
+            "noop": {
+                "operator": get_bash_operator_path(),
+                "bash_command": "echo ok",
+            }
+        },
+    }
+    builder = DagBuilder("tz_aware_dag", dag_config, {})
+    dag = builder.build()["dag"]
+
+    assert dag.timezone.utcoffset(datetime.datetime(2026, 1, 1)) == datetime.timedelta(hours=8)
+    assert dag.default_args["start_date"].astimezone(datetime.timezone.utc) == datetime.datetime(
+        2025, 12, 31, 16, 0, 0, tzinfo=datetime.timezone.utc
+    )
+    assert dag.tasks[0].start_date.astimezone(datetime.timezone.utc) == datetime.datetime(
+        2025, 12, 31, 16, 0, 0, tzinfo=datetime.timezone.utc
+    )
+
+
 def test_get_expand_partial_kwargs_with_expand_and_partial():
     task_params = {
         "task_id": "my_task",

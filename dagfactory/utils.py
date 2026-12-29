@@ -23,27 +23,45 @@ except ImportError:
 from dagfactory.exceptions import DagFactoryException
 
 
-def get_datetime(date_value: Union[str, datetime, date], timezone: str = "UTC") -> datetime:
+def _apply_timezone(dt: datetime, timezone: Optional[str], local_tz: pendulum.timezone) -> datetime:
+    """Attach ``local_tz`` to a naive datetime, or preserve/convert a tz-aware datetime."""
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        return dt.replace(tzinfo=local_tz)
+    if timezone is not None:
+        return dt.astimezone(local_tz)
+    return dt
+
+
+def get_datetime(date_value: Union[str, datetime, date], timezone: Optional[str] = None) -> datetime:
     """
     Takes value from DAG config and generates valid datetime. Defaults to
     today, if not a valid date or relative time (1 hours, 1 days, etc.)
     Relative times use start of the current day in ``timezone``, then subtract the parsed delta.
 
+    Naive inputs have ``timezone`` (defaulting to ``"UTC"``) attached. Timezone-aware
+    inputs preserve their original offset when ``timezone`` is omitted, or convert
+    via ``astimezone`` (preserving the UTC instant) when an explicit ``timezone`` is given.
+
     :param date_value: either a datetime (or date), a date string or a relative time as string
-    :type date_value: Uniont[datetime, date, str]
-    :param timezone: string value representing timezone for the DAG
-    :type timezone: str
+    :type date_value: Union[datetime, date, str]
+    :param timezone: optional string value representing timezone for the DAG (defaults to UTC for naive values)
+    :type timezone: Optional[str]
     :returns: datetime for date_value
     :type: datetime.datetime
     """
-    local_tz: pendulum.timezone = pendulum.timezone(timezone)
+    local_tz: pendulum.timezone = pendulum.timezone(timezone or "UTC")
     if isinstance(date_value, datetime):
-        return date_value.replace(tzinfo=local_tz)
+        return _apply_timezone(date_value, timezone, local_tz)
     if isinstance(date_value, date):
         return datetime.combine(date=date_value, time=datetime.min.time()).replace(tzinfo=local_tz)
-    # Try parsing as date string
+    if date_value == "now":
+        return pendulum.now(local_tz)
+    # Try parsing as date string (tz=None preserves whether the input carried an explicit offset)
     try:
-        return pendulum.parse(date_value).replace(tzinfo=local_tz)
+        parsed = pendulum.parse(date_value, tz=None)
+        if isinstance(parsed, datetime):
+            return _apply_timezone(parsed, timezone, local_tz)
+        raise pendulum.parsing.exceptions.ParserError(f"Unsupported parsed value: {parsed!r}")
     except pendulum.parsing.exceptions.ParserError:
         # Try parsing as relative time string
         rel_delta: timedelta = get_time_delta(date_value)

@@ -180,7 +180,17 @@ my_dag:
       bash_command: "echo hello"
 ```
 
-Relative values such as `2 days` are anchored to the **start of the current calendar day** in the chosen timezone, then shifted backward by the parsed delta (see `dagfactory.utils.get_datetime`).
+Relative values such as `2 days` are anchored to the **start of the current calendar day** in the chosen timezone, then shifted backward by the parsed delta (see `dagfactory.utils.get_datetime`). The special string `"now"` resolves to the current instant in the chosen timezone (`UTC` when omitted).
+
+Dates without an offset (for example `2026-01-01` or `2026-01-01 09:00`) are interpreted as wall-clock time in the chosen timezone. Dates that already carry an explicit offset (for example `2026-01-01T00:00:00+08:00` or `2026-01-01T00:00:00Z`) preserve the instant they describe: they keep their original offset when `timezone` is omitted, or convert to `timezone` when one is specified.
+
+Note two important details:
+
+- **Inline offsets are fixed (no DST):** a numeric offset such as `+08:00` or `-05:00` represents a fixed UTC offset and does not observe daylight saving time. If you need DST-aware scheduling, set an IANA `timezone` name (such as `America/New_York`).
+- **DAG-level `timezone` does not apply to `default_args.start_date` or `default_args.end_date`:** set `default_args.timezone` (or include an explicit offset on the date itself) to control the timezone of dates inside `default_args`.
+
+!!! warning "Behavior change"
+    Earlier versions dropped the offset on tz-aware `start_date`/`end_date` values and relabeled the wall-clock time with `timezone` (`UTC` when omitted). For example, `2026-01-01T00:00:00+08:00` with no `timezone` previously resolved to `2026-01-01T00:00:00+00:00` (00:00 UTC) and now resolves to `2025-12-31T16:00:00+00:00` (16:00 UTC). The same applies to the `Z` suffix when combined with a non-UTC `timezone`. Existing DAGs with offset-bearing dates may see their first logical date shift on upgrade, which can trigger an additional backfill run when `catchup` is enabled.
 
 A dedicated example lives in the test fixtures: `tests/fixtures_without_default_yaml/dag_factory_timezone.yml` (DAG-level `timezone` vs `default_args.timezone`). The shared canonical fixture `tests/fixtures/dag_factory.yml` sets `timezone: UTC` on `example_dag`.
 
