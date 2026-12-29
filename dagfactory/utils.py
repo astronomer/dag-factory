@@ -54,13 +54,13 @@ def get_datetime(date_value: Union[str, datetime, date], timezone: Optional[str]
         return _apply_timezone(date_value, timezone, local_tz)
     if isinstance(date_value, date):
         return datetime.combine(date=date_value, time=datetime.min.time()).replace(tzinfo=local_tz)
+    if date_value == "now":
+        return pendulum.now(local_tz)
     # Try parsing as date string (tz=None preserves whether the input carried an explicit offset)
     try:
         parsed = pendulum.parse(date_value, tz=None)
         if isinstance(parsed, datetime):
             return _apply_timezone(parsed, timezone, local_tz)
-        if isinstance(parsed, date):
-            return datetime.combine(date=parsed, time=datetime.min.time()).replace(tzinfo=local_tz)
         raise pendulum.parsing.exceptions.ParserError(f"Unsupported parsed value: {parsed!r}")
     except pendulum.parsing.exceptions.ParserError:
         # Try parsing as relative time string

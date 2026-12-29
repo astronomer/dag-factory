@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A DAG's list-form `tasks` and `task_groups` now merge with the `default` block by `task_id` and `group_name` instead of replacing it, so DAGs also get the default-only tasks. A DAG task that sets a different `operator` or `decorator` replaces the default task, and an empty `tasks` value means no tasks by @gyli in [#902](https://github.com/astronomer/dag-factory/pull/902)
+- `start_date` and `end_date` values that already carry a timezone offset (including `Z`) now keep the instant they represent instead of having their offset dropped and the wall-clock time relabeled with `timezone`. When `timezone` is omitted, the inline offset is preserved; when `timezone` is set, the instant is converted to it. Existing DAGs with offset-bearing dates may see their schedule shift on upgrade (for example, `+08:00` with no `timezone` previously ran at 00:00 UTC and now runs at 16:00 UTC) by @kodespire in [#1005](https://github.com/astronomer/dag-factory/pull/1005)
 
 ## [1.1.0] - 2026-05-07
 

@@ -250,8 +250,18 @@ def test_get_datetime_tz_aware_datetime_preserves_or_converts():
     assert converted == datetime.datetime(2025, 12, 31, 16, 0, 0, tzinfo=UTC)
 
 
+def test_get_datetime_now_uses_local_tz():
+    actual_default = utils.get_datetime("now")
+    assert actual_default.tzinfo == UTC
+
+    ny = pendulum.timezone("America/New_York")
+    actual_ny = utils.get_datetime("now", "America/New_York")
+    assert actual_ny.tzinfo == ny
+
+
 def test_get_datetime_tz_aware_end_to_end_dagbuilder():
     from dagfactory.dagbuilder import DagBuilder
+    from tests.utils import get_bash_operator_path
 
     dag_config = {
         "default_args": {
@@ -262,7 +272,8 @@ def test_get_datetime_tz_aware_end_to_end_dagbuilder():
         "catchup": False,
         "tasks": {
             "noop": {
-                "operator": "airflow.providers.standard.operators.empty.EmptyOperator",
+                "operator": get_bash_operator_path(),
+                "bash_command": "echo ok",
             }
         },
     }
