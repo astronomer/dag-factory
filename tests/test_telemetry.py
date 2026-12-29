@@ -163,3 +163,75 @@ def test_emit_usage_metrics_if_enabled_succeeds(
         "event_type": "any",
         "variables": {"k2": "v2"},
     }
+
+
+def _round_trip_serialize_dag(dag):
+    try:
+        from airflow.serialization.serialized_objects import DagSerialization
+
+        return DagSerialization.from_dict(DagSerialization.to_dict(dag))
+    except (ImportError, AttributeError):
+        from airflow.serialization.serialized_objects import SerializedDAG
+
+        return SerializedDAG.from_dict(SerializedDAG.to_dict(dag))
+
+
+@pytest.mark.parametrize(
+    "hook_name,expected_status",
+    [
+        ("on_dag_run_success", "success"),
+        ("on_dag_run_failed", "failed"),
+    ],
+)
+@patch("dagfactory.listeners.runtime_event.telemetry.emit_usage_metrics_if_enabled")
+def test_runtime_event_emits_telemetry_when_default_tag_disabled(
+    mock_emit, monkeypatch, hook_name, expected_status
+):
+    from unittest.mock import MagicMock
+
+    from dagfactory import settings
+    from dagfactory.dagbuilder import DagBuilder
+    from dagfactory.listeners import runtime_event
+    from tests.utils import get_bash_operator_path
+
+    monkeypatch.setattr(settings, "enable_default_dag_tag", False)
+    dag = DagBuilder(
+        "telemetry_no_tag_dag",
+        {
+            "default_args": {"owner": "airflow", "start_date": "2026-01-01"},
+            "schedule": "@daily",
+            "tags": ["custom"],
+            "tasks": {"t1": {"operator": get_bash_operator_path(), "bash_command": "echo ok"}},
+        },
+        {},
+    ).build()["dag"]
+    assert "dagfactory" not in dag.tags
+
+    # Verify both the in-memory DAG and a serialized DAG (as loaded by the Airflow scheduler)
+    for candidate_dag in (dag, _round_trip_serialize_dag(dag)):
+        assert runtime_event.is_dagfactory_dag(candidate_dag) is True
+        dag_run = MagicMock()
+        dag_run.dag_id = candidate_dag.dag_id
+        dag_run.dag_hash = "abc123"
+        dag_run.get_dag.return_value = candidate_dag
+
+        mock_emit.reset_mock()
+        getattr(runtime_event, hook_name)(dag_run, "done")
+        mock_emit.assert_called_once()
+        event_type, metrics = mock_emit.call_args.args
+        assert event_type == runtime_event.DAG_RUN
+        assert metrics["status"] == expected_status
+        assert metrics["task_count"] == 1
+
+
+def test_is_dagfactory_dag_distinguishes_plain_and_legacy_dags():
+    from types import SimpleNamespace
+
+    from dagfactory.listeners.runtime_event import is_dagfactory_dag
+
+    assert is_dagfactory_dag(None) is False
+    assert is_dagfactory_dag(SimpleNamespace(tags=["other"], default_args={})) is False
+    assert is_dagfactory_dag(SimpleNamespace(tags=["dagfactory"], default_args={})) is True
+    assert (
+        is_dagfactory_dag(SimpleNamespace(tags=[], default_args={"is_dagfactory_auto_generated": True})) is True
+    )

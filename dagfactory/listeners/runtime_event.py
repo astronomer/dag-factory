@@ -25,10 +25,14 @@ class EventStatus:
 DAG_RUN = "dag_run"
 
 
-def is_dagfactory_dag(dag: DAG | None = None):
-    if "dagfactory" in dag.tags:
+def is_dagfactory_dag(dag: DAG | None = None) -> bool:
+    if dag is None:
+        return False
+    if getattr(dag, "is_dagfactory_auto_generated", False):
         return True
-    return False
+    if (getattr(dag, "default_args", None) or {}).get("is_dagfactory_auto_generated"):
+        return True
+    return "dagfactory" in (dag.tags or ())
 
 
 @hookimpl

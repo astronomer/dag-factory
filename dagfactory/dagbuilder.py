@@ -989,7 +989,15 @@ class DagBuilder:
             else:
                 dag.doc_md += f"\n{subtitle}\n```yaml\n{self._yml_dag}\n```"
 
-        tags = list(dag_params.get("tags") or [])
+        raw_tags = dag_params.get("tags")
+        if raw_tags is None:
+            tags: List[str] = []
+        elif isinstance(raw_tags, (list, tuple, set)):
+            tags = list(raw_tags)
+        else:
+            raise DagFactoryConfigException(
+                f"`tags` must be a list, tuple, or set, got {type(raw_tags).__name__}"
+            )
         if settings.enable_default_dag_tag and "dagfactory" not in tags:
             tags.append("dagfactory")
         dag.tags = tags
@@ -1033,6 +1041,11 @@ class DagBuilder:
 
         # set task dependencies after creating tasks
         self.set_dependencies(tasks, tasks_dict, dag_params.get("task_groups", {}), task_groups_dict)
+
+        # Persist auto-generated marker in default_args after task construction so
+        # it survives Airflow DAG serialization for runtime listeners without being
+        # passed to individual operators or coupled to the optional "dagfactory" tag.
+        dag.default_args = {**(dag.default_args or {}), "is_dagfactory_auto_generated": True}
 
         return {"dag_id": dag_params["dag_id"], "dag": dag}
 
