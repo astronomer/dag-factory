@@ -39,3 +39,19 @@ When strict mode is enabled:
   surfaces the error as a broken-DAG import error for that file.
 - In folder-scan mode, each YAML file is still processed independently — a broken file does not prevent other
   files from loading.
+
+## Default DAG Tag
+
+By default DAG Factory automatically appends the `dagfactory` tag to generated DAGs. To disable this behavior,
+set `enable_default_dag_tag` to `False` in `airflow.cfg` or via environment variable:
+
+| Variable                                       | Section       | Key                      | Default |
+| ---------------------------------------------- | ------------- | ------------------------ | ------- |
+| `AIRFLOW__DAG_FACTORY__ENABLE_DEFAULT_DAG_TAG` | `dag_factory` | `enable_default_dag_tag` | `True`  |
+
+```bash
+AIRFLOW__DAG_FACTORY__ENABLE_DEFAULT_DAG_TAG=false
+```
+
+When disabled, `dagfactory` is no longer added automatically, though any tags explicitly listed in a DAG's
+YAML configuration (including `dagfactory`) are preserved.

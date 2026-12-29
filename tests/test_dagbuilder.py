@@ -2034,3 +2034,62 @@ class TestResolveUserDefinedMacros:
     def test_invalid_import_string_raises(self):
         with pytest.raises(Exception):
             DagBuilder._resolve_user_defined_macros({"bad": "nonexistent.module.func"})
+
+
+def test_dagbuilder_respects_enable_default_dag_tag(monkeypatch):
+    from dagfactory import settings
+
+    dag_config = {
+        "default_args": {"owner": "airflow", "start_date": "2026-01-01"},
+        "schedule": "@daily",
+        "tags": ["tag1", "tag2"],
+        "tasks": {"t1": {"operator": get_bash_operator_path(), "bash_command": "echo ok"}},
+    }
+
+    # Default (True): appends "dagfactory" without mutating caller's tags list
+    monkeypatch.setattr(settings, "enable_default_dag_tag", True)
+    dag_default = DagBuilder("tag_default_dag", dag_config, {}).build()["dag"]
+    assert sorted(dag_default.tags) == ["dagfactory", "tag1", "tag2"]
+    assert dag_config["tags"] == ["tag1", "tag2"]
+
+    # Disabled (False): omits automatic "dagfactory" tag
+    monkeypatch.setattr(settings, "enable_default_dag_tag", False)
+    dag_no_default = DagBuilder("tag_disabled_dag", dag_config, {}).build()["dag"]
+    assert sorted(dag_no_default.tags) == ["tag1", "tag2"]
+
+    # Disabled (False) with explicit "dagfactory" in YAML: preserves user's explicit tag
+    explicit_config = {**dag_config, "tags": ["tag1", "dagfactory"]}
+    dag_explicit = DagBuilder("tag_explicit_dag", explicit_config, {}).build()["dag"]
+    assert sorted(dag_explicit.tags) == ["dagfactory", "tag1"]
+
+    # Disabled (False) with no tags configured: stays empty
+    no_tags_config = {k: v for k, v in dag_config.items() if k != "tags"}
+    dag_empty = DagBuilder("tag_empty_dag", no_tags_config, {}).build()["dag"]
+    assert list(dag_empty.tags) == []
+
+
+@pytest.mark.parametrize("tags_value", [["a", "b"], ("a", "b"), {"a", "b"}])
+def test_dagbuilder_tags_accepts_list_tuple_set(monkeypatch, tags_value):
+    from dagfactory import settings
+
+    monkeypatch.setattr(settings, "enable_default_dag_tag", False)
+    dag_config = {
+        "default_args": {"owner": "airflow", "start_date": "2026-01-01"},
+        "schedule": "@daily",
+        "tags": tags_value,
+        "tasks": {"t1": {"operator": get_bash_operator_path(), "bash_command": "echo ok"}},
+    }
+    dag = DagBuilder("valid_tags_dag", dag_config, {}).build()["dag"]
+    assert sorted(dag.tags) == ["a", "b"]
+
+
+@pytest.mark.parametrize("invalid_tags", ["my-team", 123, {"team": "data"}])
+def test_dagbuilder_tags_rejects_invalid_types(invalid_tags):
+    dag_config = {
+        "default_args": {"owner": "airflow", "start_date": "2026-01-01"},
+        "schedule": "@daily",
+        "tags": invalid_tags,
+        "tasks": {"t1": {"operator": get_bash_operator_path(), "bash_command": "echo ok"}},
+    }
+    with pytest.raises(DagFactoryConfigException, match="`tags` must be a list, tuple, or set"):
+        DagBuilder("invalid_tags_dag", dag_config, {}).build()
